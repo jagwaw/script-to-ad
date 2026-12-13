@@ -107,3 +107,33 @@ def test_brand_flite_voice_falls_back_to_env_voice_id(tmp_path, fake_server):
     r = render_batch([p], Settings(root=ROOT, out_dir=tmp_path / "out", tts="elevenlabs"))[0]
     assert r.status == "rendered", r.issues
     assert all("/voice123/" in c["path"] for c in FakeElevenLabs.calls)
+
+
+def test_auth_error_shows_elevenlabs_reason(tmp_path, monkeypatch):
+    import yaml
+
+    class Reject(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            self.rfile.read(int(self.headers["Content-Length"]))
+            body = json.dumps({"detail": {"status": "invalid_api_key", "message": "Invalid API key"}}).encode()
+            self.send_response(401)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Reject)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setattr(tts_mod.ElevenLabsTTS, "URL",
+                        f"http://127.0.0.1:{srv.server_port}/v1/text-to-speech/{{voice}}/with-timestamps")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "wrong")
+    monkeypatch.setenv("ELEVENLABS_VOICE_ID", "v1")
+    p = tmp_path / "a.yaml"
+    p.write_text(yaml.safe_dump({"id": "auth", "approved": True, "cta": "Go",
+                                 "scenes": [{"voiceover": "word " * 15}]}))
+    r = render_batch([p], Settings(root=ROOT, out_dir=tmp_path / "out", tts="elevenlabs"))[0]
+    srv.shutdown()
+    assert r.status == "failed"
+    assert "ElevenLabs HTTP 401" in r.issues[0] and "Invalid API key" in r.issues[0]

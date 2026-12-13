@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import tempfile
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -115,8 +116,11 @@ class ElevenLabsTTS:
             self.URL.format(voice=voice_id), data=body, method="POST",
             headers={"xi-api-key": self.api_key, "Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            data = json.load(resp)
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                data = json.load(resp)
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(_elevenlabs_error(e)) from None
 
         with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as f:
             f.write(base64.b64decode(data["audio_base64"]))
@@ -126,6 +130,33 @@ class ElevenLabsTTS:
         finally:
             os.unlink(mp3)
         return chars_to_words(data.get("alignment") or {})
+
+
+def _elevenlabs_error(e) -> str:
+    """Turn an ElevenLabs HTTP error into one line with their own reason."""
+    detail = ""
+    try:
+        body = json.loads(e.read().decode("utf-8", "replace"))
+        d = body.get("detail", body)
+        if isinstance(d, dict):
+            detail = d.get("message") or d.get("status") or json.dumps(d)
+        else:
+            detail = str(d)
+    except Exception:  # noqa: BLE001
+        pass
+    hint = {
+        401: "check ELEVENLABS_API_KEY is set in this terminal and the key has Text to Speech access",
+        402: "out of credits or the plan doesn't allow this",
+        404: "voice id not found; check ELEVENLABS_VOICE_ID",
+        422: "the request was rejected; check the voice id and text",
+        429: "rate limited; try again with fewer --workers",
+    }.get(e.code, "")
+    parts = [f"ElevenLabs HTTP {e.code}"]
+    if detail:
+        parts.append(detail[:300])
+    if hint:
+        parts.append(f"({hint})")
+    return ": ".join(parts[:2]) + (" " + parts[2] if len(parts) > 2 else "")
 
 
 def chars_to_words(alignment: dict) -> Optional[list[WordTiming]]:

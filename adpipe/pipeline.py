@@ -217,7 +217,10 @@ def render_one(script_path: Path, s: Settings, threads: Optional[int] = None) ->
         })
         return res
     except Exception as e:  # noqa: BLE001 - one bad script must not stop the batch
-        log.exception("Failed %s", script.id)
+        if isinstance(e, RuntimeError) and str(e).startswith("ElevenLabs"):
+            log.error("Failed %s: %s", script.id, e)
+        else:
+            log.exception("Failed %s", script.id)
         res = RenderResult(id=script.id, status="failed", issues=[str(e)[:500]], fingerprint=fp,
                            seconds_taken=round(time.time() - t0, 2))
         _write_manifest(s.out_dir, res)
