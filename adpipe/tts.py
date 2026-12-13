@@ -61,6 +61,9 @@ class TTSProvider(Protocol):
         ...
 
 
+FLITE_VOICES = {"slt", "rms", "awb", "kal", "kal16"}
+
+
 class FliteTTS:
     """Offline voice built into ffmpeg (voices: slt, rms, awb, kal, kal16)."""
 
@@ -70,7 +73,7 @@ class FliteTTS:
         self.default_voice = default_voice
 
     def synthesize(self, text, out_wav, voice=None):
-        voice = voice if voice in {"slt", "rms", "awb", "kal", "kal16"} else self.default_voice
+        voice = voice if voice in FLITE_VOICES else self.default_voice
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
             f.write(speech_text(text))
             txt = f.name
@@ -101,6 +104,9 @@ class ElevenLabsTTS:
         self.model_id = model_id
 
     def synthesize(self, text, out_wav, voice=None):
+        # Brand files name an offline flite voice by default; that's not an ElevenLabs id.
+        if voice in FLITE_VOICES:
+            voice = None
         voice_id = voice or self.default_voice
         if not voice_id:
             raise RuntimeError("No ElevenLabs voice id (set ELEVENLABS_VOICE_ID or script voice)")

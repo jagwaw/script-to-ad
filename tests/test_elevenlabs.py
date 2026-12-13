@@ -95,3 +95,15 @@ def test_missing_key_is_reported(tmp_path, monkeypatch):
                                  "scenes": [{"voiceover": "word " * 15}]}))
     r = render_batch([p], Settings(root=ROOT, out_dir=tmp_path / "out", tts="elevenlabs"))[0]
     assert r.status == "failed" and "ELEVENLABS_API_KEY" in r.issues[0]
+
+
+def test_brand_flite_voice_falls_back_to_env_voice_id(tmp_path, fake_server):
+    """Brands say voice: slt (offline voice); with ElevenLabs that must use ELEVENLABS_VOICE_ID."""
+    import yaml
+    p = tmp_path / "b.yaml"
+    p.write_text(yaml.safe_dump({"id": "brand-voice", "approved": True, "brand": "default",
+                                 "cta": "Learn more",
+                                 "scenes": [{"voiceover": "This uses the brand voice, which is set to slt."}]}))
+    r = render_batch([p], Settings(root=ROOT, out_dir=tmp_path / "out", tts="elevenlabs"))[0]
+    assert r.status == "rendered", r.issues
+    assert all("/voice123/" in c["path"] for c in FakeElevenLabs.calls)
