@@ -29,7 +29,7 @@ class Scene(BaseModel):
 class AdScript(BaseModel):
     """An approved script. One file in scripts/ = one video."""
 
-    id: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{1,63}$")
+    id: str
     approved: bool = Field(False, description="Must be true or the pipeline refuses to render.")
     approved_by: Optional[str] = None
     brand: str = "default"
@@ -40,6 +40,17 @@ class AdScript(BaseModel):
     disclaimer: Optional[str] = None
 
     source_path: Optional[Path] = Field(None, exclude=True)
+
+    @field_validator("id")
+    @classmethod
+    def _id_ok(cls, v: str) -> str:
+        import re
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,63}", v):
+            raise ValueError(
+                "use 2-64 lowercase letters, numbers, - or _ (e.g. summer-sale-01); "
+                "it becomes the video's file name"
+            )
+        return v
 
     @property
     def full_voiceover(self) -> str:

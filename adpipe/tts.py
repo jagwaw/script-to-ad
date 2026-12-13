@@ -23,6 +23,30 @@ from typing import Optional, Protocol
 from .ffmpeg import run_ffmpeg
 
 
+_CURRENCY = {"₱": "pesos", "$": "dollars", "€": "euros", "£": "pounds", "¥": "yen"}
+
+
+def speech_text(text: str) -> str:
+    """What the narrator should actually say: symbols spelled out, emoji dropped.
+
+    "₱2,000" -> "2,000 pesos", "50%" -> "50 percent", "&" -> "and".
+    """
+    import re
+    import unicodedata
+
+    def money(m):
+        return f"{m.group(2)} {_CURRENCY[m.group(1)]}"
+
+    t = re.sub(r"([₱$€£¥])\s?(\d[\d,]*(?:\.\d+)?)", money, text)
+    t = re.sub(r"(\d)\s?%", r"\1 percent", t)
+    t = t.replace("&", " and ").replace("…", ".").replace("—", ", ").replace("–", ", ")
+    t = "".join(ch for ch in t if unicodedata.category(ch) not in ("So", "Cs", "Co")
+                and ch not in "\ufe0f\u200d")
+    t = re.sub(r"[{}\\]", " ", t)
+    t = " ".join(t.split())
+    return re.sub(r"\s+([,.!?;:])", r"\1", t)
+
+
 @dataclass
 class WordTiming:
     word: str
@@ -48,7 +72,7 @@ class FliteTTS:
     def synthesize(self, text, out_wav, voice=None):
         voice = voice if voice in {"slt", "rms", "awb", "kal", "kal16"} else self.default_voice
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
-            f.write(text)
+            f.write(speech_text(text))
             txt = f.name
         try:
             # Pad 0.25s of silence at the end so scenes don't feel clipped.
@@ -80,7 +104,7 @@ class ElevenLabsTTS:
         voice_id = voice or self.default_voice
         if not voice_id:
             raise RuntimeError("No ElevenLabs voice id (set ELEVENLABS_VOICE_ID or script voice)")
-        body = json.dumps({"text": text, "model_id": self.model_id}).encode()
+        body = json.dumps({"text": speech_text(text), "model_id": self.model_id}).encode()
         req = urllib.request.Request(
             self.URL.format(voice=voice_id), data=body, method="POST",
             headers={"xi-api-key": self.api_key, "Content-Type": "application/json"},

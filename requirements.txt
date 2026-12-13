@@ -3,3 +3,4 @@ PyYAML>=6.0
 Pillow>=10.0
 numpy>=1.26
 # ffmpeg >= 6 built with libass, libfreetype, libx264 and libflite must be on PATH
+fonttools>=4.40

@@ -13,6 +13,57 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from .models import Brand
 
+FALLBACK_FONT = str(Path(__file__).resolve().parents[1] / "assets" / "fonts" / "DejaVuSans-Bold.ttf")
+
+
+class MixedFont:
+    """Brand font with per-character fallback, so ₱, emoji etc. never draw as boxes."""
+
+    _cmaps: dict[str, set[int]] = {}
+
+    def __init__(self, path: str, size: int, fallback: str = FALLBACK_FONT):
+        self.primary = ImageFont.truetype(path, size)
+        self.fallback = ImageFont.truetype(fallback, size) if Path(fallback).exists() else self.primary
+        self.cmap = self._cmap(path)
+        self.size = size
+
+    @classmethod
+    def _cmap(cls, path: str) -> set[int]:
+        if path not in cls._cmaps:
+            try:
+                from fontTools.ttLib import TTFont
+                cls._cmaps[path] = set(TTFont(path, lazy=True).getBestCmap())
+            except Exception:  # noqa: BLE001 - without fontTools, assume full coverage
+                cls._cmaps[path] = set()
+        return cls._cmaps[path]
+
+    def runs(self, text: str):
+        if not self.cmap:
+            yield self.primary, text
+            return
+        cur_font, buf = None, ""
+        for ch in text:
+            f = self.primary if (ord(ch) in self.cmap or ch.isspace()) else self.fallback
+            if f is not cur_font and buf:
+                yield cur_font, buf
+                buf = ""
+            cur_font = f
+            buf += ch
+        if buf:
+            yield cur_font, buf
+
+    def getmetrics(self):
+        return self.primary.getmetrics()
+
+    def length(self, draw: ImageDraw.ImageDraw, text: str) -> float:
+        return sum(draw.textlength(t, font=f) for f, t in self.runs(text))
+
+    def draw(self, draw: ImageDraw.ImageDraw, xy, text: str, fill) -> None:
+        x, y = xy
+        for f, t in self.runs(text):
+            draw.text((x, y), t, font=f, fill=fill)
+            x += draw.textlength(t, font=f)
+
 W, H = 1080, 1920
 OVERSCAN = 1.10
 CW, CH = int(W * OVERSCAN) // 2 * 2, int(H * OVERSCAN) // 2 * 2
@@ -40,7 +91,7 @@ def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, ma
     words, lines, cur = text.split(), [], ""
     for w in words:
         trial = f"{cur} {w}".strip()
-        if draw.textlength(trial, font=font) <= max_w or not cur:
+        if font.length(draw, trial) <= max_w or not cur:
             cur = trial
         else:
             lines.append(cur)
@@ -53,12 +104,12 @@ def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, ma
 def _fit_text(draw, text, font_path, max_w, max_lines, start=140, floor=60):
     size = start
     while size >= floor:
-        font = ImageFont.truetype(font_path, size)
+        font = MixedFont(font_path, size)
         lines = _wrap(draw, text, font, max_w)
-        if len(lines) <= max_lines and all(draw.textlength(l, font=font) <= max_w for l in lines):
+        if len(lines) <= max_lines and all(font.length(draw, l) <= max_w for l in lines):
             return font, lines
         size -= 6
-    font = ImageFont.truetype(font_path, floor)
+    font = MixedFont(font_path, floor)
     return font, _wrap(draw, text, font, max_w)
 
 
@@ -68,11 +119,11 @@ def _draw_block(draw, lines, font, cx, top, fill, shadow=(0, 0, 0)):
     lh = int((asc + desc) * 1.05)
     y = top
     for line in lines:
-        w = draw.textlength(line, font=font)
+        w = font.length(draw, line)
         x = cx - w / 2
         if shadow is not None:
-            draw.text((x + 4, y + 5), line, font=font, fill=shadow + (150,))
-        draw.text((x, y), line, font=font, fill=fill)
+            font.draw(draw, (x + 4, y + 5), line, shadow + (150,))
+        font.draw(draw, (x, y), line, fill)
         y += lh
     return y
 
@@ -126,14 +177,14 @@ def scene_overlay(out_path: Path, brand: Brand, *, headline: Optional[str], inde
         fill = _rgb(accent) + (255,) if i <= index else (255, 255, 255, 70)
         d.rounded_rectangle((x0, 90, x0 + seg_w, 100), radius=5, fill=fill)
 
-    small = ImageFont.truetype(brand.font, 40)
-    d.text((60, 130), brand.name.upper(), font=small, fill=(255, 255, 255, 210))
+    small = MixedFont(brand.font, 40)
+    small.draw(d, (60, 130), brand.name.upper(), (255, 255, 255, 210))
 
     if headline:
         font, lines = _fit_text(d, headline, brand.font, W - 160, 4)
         asc, desc = font.getmetrics()
         block_h = len(lines) * int((asc + desc) * 1.05)
-        top = int(H * 0.34) - block_h // 2
+        top = max(int(H * 0.34) - block_h // 2, 280)  # never collide with the brand row
         d.rounded_rectangle((W // 2 - 60, top - 50, W // 2 + 60, top - 36), radius=7,
                             fill=_rgb(accent) + (255,))
         _draw_block(d, lines, font, W // 2, top, _rgb(brand.text) + (255,))
@@ -152,27 +203,27 @@ def end_card(out_path: Path, brand: Brand, *, cta: str, disclaimer: Optional[str
     d = ImageDraw.Draw(over)
     ox, oy = (CW - W) // 2, (CH - H) // 2
 
-    name_font = ImageFont.truetype(brand.font, 64)
-    nw = d.textlength(brand.name, font=name_font)
-    d.text((CW / 2 - nw / 2, oy + int(H * 0.30)), brand.name, font=name_font, fill=(255, 255, 255, 230))
+    name_font = MixedFont(brand.font, 64)
+    nw = name_font.length(d, brand.name)
+    name_font.draw(d, (CW / 2 - nw / 2, oy + int(H * 0.30)), brand.name, (255, 255, 255, 230))
 
     font, lines = _fit_text(d, cta, brand.font, W - 260, 3, start=96, floor=56)
     asc, desc = font.getmetrics()
     lh = int((asc + desc) * 1.05)
     bh = lh * len(lines) + 90
-    bw = max(d.textlength(l, font=font) for l in lines) + 140
+    bw = max(font.length(d, l) for l in lines) + 140
     top = oy + int(H * 0.44)
     d.rounded_rectangle((CW / 2 - bw / 2, top, CW / 2 + bw / 2, top + bh), radius=48,
                         fill=_rgb(brand.accent) + (255,))
     _draw_block(d, lines, font, CW // 2, top + 40, _rgb(brand.primary) + (255,), shadow=None)
 
     if disclaimer:
-        dfont = ImageFont.truetype(brand.font, 34)
+        dfont = MixedFont(brand.font, 34)
         dlines = _wrap(d, disclaimer, dfont, W - 160)
         y = oy + H - 140 - len(dlines) * 46
         for l in dlines:
-            w = d.textlength(l, font=dfont)
-            d.text((CW / 2 - w / 2, y), l, font=dfont, fill=(255, 255, 255, 190))
+            w = dfont.length(d, l)
+            dfont.draw(d, (CW / 2 - w / 2, y), l, (255, 255, 255, 190))
             y += 46
 
     Image.alpha_composite(base, over).convert("RGB").save(out_path, quality=92)

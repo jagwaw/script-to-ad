@@ -57,6 +57,10 @@ def check(script: AdScript, rules: ComplianceRules, *, estimated_seconds: float 
         if n > rules.max_words_per_scene:
             rep.errors.append(f"Scene {i} has {n} words (max {rules.max_words_per_scene})")
 
+    for i, scene in enumerate(script.scenes, 1):
+        if scene.headline and len(scene.headline) > 60:
+            rep.warnings.append(f"Scene {i} headline is {len(scene.headline)} chars; it will be shrunk to fit")
+
     triggers = [p for p in rules.require_disclaimer_if if _contains(text, p)]
     rep.disclaimer = script.disclaimer
     if triggers and not script.disclaimer:

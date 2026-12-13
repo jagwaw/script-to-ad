@@ -57,6 +57,8 @@ class Settings:
 
     def brand(self, name: str) -> Brand:
         path = self.root / "config" / "brands" / f"{name}.yaml"
+        if not path.exists() and name != "default":
+            raise ValueError(f'Unknown brand "{name}" (no config/brands/{name}.yaml)')
         data = yaml.safe_load(path.read_text()) if path.exists() else {}
         brand = Brand.model_validate(data or {})
         brand.font = str((self.root / brand.font).resolve())
@@ -74,7 +76,7 @@ def _resolve_asset(script: AdScript, rel: Optional[str], root: Path) -> Optional
     for base in (script.source_path.parent if script.source_path else None, root):
         if base and (base / rel).exists():
             return (base / rel).resolve()
-    raise FileNotFoundError(f"Asset not found: {rel}")
+    raise FileNotFoundError(f"File not found: {rel}")
 
 
 def _write_manifest(out_dir: Path, result: RenderResult, extra: dict | None = None) -> None:
@@ -84,18 +86,38 @@ def _write_manifest(out_dir: Path, result: RenderResult, extra: dict | None = No
     (out_dir / f"{result.id}.json").write_text(json.dumps(data, indent=2))
 
 
+def _describe(e: Exception) -> str:
+    """Short, human-readable reason for an invalid script."""
+    from pydantic import ValidationError
+    if isinstance(e, ValidationError):
+        return "Invalid script: " + "; ".join(
+            f"{'.'.join(str(x) for x in err['loc']) or 'file'}: {err['msg'].removeprefix('Value error, ')}" for err in e.errors()
+        )
+    if isinstance(e, yaml.MarkedYAMLError) and e.problem_mark is not None:
+        mk = e.problem_mark
+        return f"Invalid YAML at line {mk.line + 1}, column {mk.column + 1}: {e.problem}"
+    if isinstance(e, yaml.YAMLError):
+        return f"Invalid YAML: {str(e).splitlines()[0]}"
+    return str(e)
+
+
 def render_one(script_path: Path, s: Settings, threads: Optional[int] = None) -> RenderResult:
+    """Never raises: every outcome comes back as a RenderResult."""
     t0 = time.time()
-    script = AdScript.load(script_path)
-    brand = s.brand(script.brand)
-    rules = s.rules()
     try:
-        assets = [_resolve_asset(script, sc.image, s.root) for sc in script.scenes]
-        assets.append(_resolve_asset(script, script.music, s.root))
-    except FileNotFoundError:
-        assets = []
+        script = AdScript.load(script_path)
+        brand = s.brand(script.brand)
+        rules = s.rules()
+        images = [_resolve_asset(script, sc.image, s.root) for sc in script.scenes]
+        music = _resolve_asset(script, script.music, s.root)
+    except Exception as e:  # noqa: BLE001 - bad input must not stop the batch
+        res = RenderResult(id=Path(script_path).stem, status="rejected", issues=[_describe(e)],
+                           seconds_taken=round(time.time() - t0, 2))
+        s.out_dir.mkdir(parents=True, exist_ok=True)
+        _write_manifest(s.out_dir, res)
+        return res
     fp = script.fingerprint(__version__, _code_hash(), s.tts, brand.model_dump_json(),
-                            _asset_hash(Path(brand.font), *assets))
+                            _asset_hash(Path(brand.font), *images, music))
     out_mp4 = s.out_dir / f"{script.id}.mp4"
     manifest = s.out_dir / f"{script.id}.json"
 
@@ -150,9 +172,8 @@ def render_one(script_path: Path, s: Settings, threads: Optional[int] = None) ->
         stills, overlays = [], []
         n = len(script.scenes)
         for i, sc in enumerate(script.scenes):
-            img = _resolve_asset(script, sc.image, s.root)
             stills.append(scene_background(work / f"bg_{i:02d}.jpg", brand, index=i,
-                                           image=img, accent=sc.accent))
+                                           image=images[i], accent=sc.accent))
             overlays.append(scene_overlay(work / f"ov_{i:02d}.png", brand, headline=sc.headline,
                                           index=i, total=n, accent=sc.accent))
         stills.append(end_card(work / "end.jpg", brand, cta=script.cta, disclaimer=post.disclaimer))
@@ -164,7 +185,6 @@ def render_one(script_path: Path, s: Settings, threads: Optional[int] = None) ->
                   text_colour=brand.text, highlight_colour=brand.caption_highlight)
 
         # 4. render
-        music = _resolve_asset(script, script.music, s.root)
         s.out_dir.mkdir(parents=True, exist_ok=True)
         tmp_out = s.out_dir / f".{script.id}.partial.mp4"
         render_video(work, stills, overlays, durs, voice_wav, work / "captions.ass",
@@ -211,7 +231,10 @@ def render_one(script_path: Path, s: Settings, threads: Optional[int] = None) ->
 
 def _worker(args):
     path, settings, threads = args
-    return render_one(Path(path), settings, threads)
+    try:
+        return render_one(Path(path), settings, threads)
+    except Exception as e:  # noqa: BLE001 - last line of defence for the batch
+        return RenderResult(id=Path(path).stem, status="failed", issues=[str(e)[:500]])
 
 
 def render_batch(paths: list[Path], s: Settings) -> list[RenderResult]:
