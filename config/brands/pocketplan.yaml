@@ -1,0 +1,9 @@
+name: PocketPlan
+font: assets/fonts/Poppins-Bold.ttf
+primary: "#052e16"
+secondary: "#065f46"
+accent: "#4ade80"
+text: "#ffffff"
+caption_highlight: "#86efac"
+voice: slt
+music_volume: 0.12

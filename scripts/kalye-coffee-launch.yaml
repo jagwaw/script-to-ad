@@ -1,0 +1,15 @@
+id: kalye-coffee-launch
+approved: true
+approved_by: ops@kalye.example
+brand: fresh
+music: assets/music/soft-pulse.m4a
+scenes:
+  - voiceover: Stop paying mall prices for a decent cup of coffee.
+    headline: Mall prices? No thanks.
+    image: assets/images/warm-bokeh.jpg
+  - voiceover: Kalye roasts local beans every week, so every cup tastes fresh.
+    headline: Roasted every week
+  - voiceover: Order on the app, skip the line, and pick it up on your way to work.
+    headline: Order. Skip the line.
+cta: Download the Kalye app
+disclaimer: Available in selected branches only.

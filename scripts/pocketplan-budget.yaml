@@ -1,0 +1,12 @@
+id: pocketplan-budget
+approved: true
+approved_by: growth@pocketplan.example
+brand: pocketplan
+scenes:
+  - voiceover: Where did your salary go this month?
+    headline: Where did it go?
+  - voiceover: PocketPlan sorts every expense for you, so you can see it in one place.
+    headline: Every peso, sorted
+  - voiceover: Set a goal, and we'll tell you how much to put aside each payday.
+    headline: Goals that stick
+cta: Try PocketPlan

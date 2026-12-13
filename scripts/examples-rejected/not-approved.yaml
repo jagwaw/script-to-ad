@@ -1,0 +1,5 @@
+id: not-approved-draft
+approved: false
+scenes:
+  - voiceover: This draft hasn't been signed off yet, so it should never render.
+cta: Learn more

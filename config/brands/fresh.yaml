@@ -1,0 +1,9 @@
+name: Kalye Coffee Co.
+font: assets/fonts/Poppins-Bold.ttf
+primary: "#1c1917"
+secondary: "#7c2d12"
+accent: "#fb923c"
+text: "#fffbeb"
+caption_highlight: "#fdba74"
+voice: slt
+music_volume: 0.12

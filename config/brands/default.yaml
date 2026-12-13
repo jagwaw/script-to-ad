@@ -1,0 +1,10 @@
+# Brand look. Copy this file to make another brand, then set `brand: <filename>` in a script.
+name: Brightside Home
+font: assets/fonts/Poppins-Bold.ttf
+primary: "#0f172a"     # background top
+secondary: "#1e3a8a"   # background bottom
+accent: "#facc15"      # bars, CTA button
+text: "#ffffff"
+caption_highlight: "#facc15"
+voice: slt             # flite voice, or an ElevenLabs voice id when using --tts elevenlabs
+music_volume: 0.12

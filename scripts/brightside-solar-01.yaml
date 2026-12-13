@@ -1,0 +1,15 @@
+id: brightside-solar-01
+approved: true
+approved_by: marketing@brightside.example
+brand: default
+music: assets/music/soft-pulse.m4a
+scenes:
+  - voiceover: Your electric bill went up again, didn't it?
+    headline: Bill went up again?
+  - voiceover: Rooftop solar lets you make your own power during the day, when rates are highest.
+    headline: Make your own power
+  - voiceover: Most Brightside homes save on their monthly bill from the very first month.
+    headline: Save from month one
+  - voiceover: We handle the permits, the install, and the paperwork. You just flip the switch.
+    headline: We handle everything
+cta: Get your free roof check today

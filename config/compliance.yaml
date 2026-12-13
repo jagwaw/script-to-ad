@@ -1,0 +1,24 @@
+# Rules every script must pass before it is rendered. Edit freely; no code changes needed.
+require_approval: true        # script must say approved: true
+require_cta: true
+max_duration_seconds: 60
+min_duration_seconds: 6
+max_words_per_scene: 40
+
+# Any of these anywhere in the voiceover, headlines or CTA blocks the render.
+banned_phrases:
+  - guaranteed results
+  - risk-free
+  - cure
+  - miracle
+  - get rich
+  - 100% guaranteed
+  - doctor recommended
+
+# If any of these appear and the script has no disclaimer, the default one is added.
+require_disclaimer_if:
+  - save
+  - "%"
+  - free
+  - results
+default_disclaimer: "Terms apply. Offer details and eligibility on our website."
